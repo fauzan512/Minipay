@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useGetRecentTransactions } from "@workspace/api-client-react";
+import { useGetRecentTransactions, getGetRecentTransactionsQueryKey } from "@workspace/api-client-react";
 import type { Transaction } from "@workspace/api-client-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Volume2, VolumeX, AlertCircle, X, DollarSign } from "lucide-react";
@@ -16,6 +16,7 @@ export function AudioNotifier({ hasInteracted }: AudioNotifierProps) {
   const { data } = useGetRecentTransactions({
     query: {
       refetchInterval: 30000,
+      queryKey: getGetRecentTransactionsQueryKey(),
     }
   });
 

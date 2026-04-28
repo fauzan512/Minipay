@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useGetWalletBalances, useRefreshWallets } from "@workspace/api-client-react";
+import { useGetWalletBalances, useRefreshWallets, getGetWalletBalancesQueryKey } from "@workspace/api-client-react";
 import { WalletCard } from "@/components/WalletCard";
 import { AudioNotifier } from "@/components/AudioNotifier";
 import { Activity, ShieldCheck, Power, AlertCircle, RefreshCw } from "lucide-react";
@@ -12,6 +12,7 @@ export function Dashboard() {
   const { data, isLoading, isError, refetch } = useGetWalletBalances({
     query: {
       refetchInterval: 30000,
+      queryKey: getGetWalletBalancesQueryKey(),
     }
   });
 
@@ -24,7 +25,7 @@ export function Dashboard() {
   });
 
   const handleManualRefresh = () => {
-    refreshMutation.mutate({});
+    refreshMutation.mutate();
   };
 
   const isRefreshing = refreshMutation.isPending;
