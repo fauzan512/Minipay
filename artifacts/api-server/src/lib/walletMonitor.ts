@@ -1,3 +1,5 @@
+import { sendTopupNotification } from "./telegram";
+
 const CELO_RPC = "https://forno.celo.org";
 
 const USDT_TOKEN = "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e";
@@ -236,6 +238,20 @@ async function pollWallets() {
           lastChecked: new Date().toISOString(),
         };
         console.log(`[WalletMonitor] NEW: ${newTxns.map(t => `${t.wallet}(${t.tokenSymbol}) $${t.amountUSD.toFixed(2)}`).join(", ")}`);
+
+        // Fire Telegram notifications (one per transaction, fire-and-forget)
+        for (const tx of newTxns) {
+          sendTopupNotification({
+            wallet: tx.wallet,
+            tokenSymbol: tx.tokenSymbol,
+            amountUSD: tx.amountUSD,
+            hash: tx.hash,
+            from: tx.from,
+            timestamp: tx.timestamp,
+          }).catch((err) =>
+            console.error("[WalletMonitor] Telegram notify failed:", err),
+          );
+        }
       } else {
         cachedTransactions = { ...cachedTransactions, lastChecked: new Date().toISOString() };
       }
