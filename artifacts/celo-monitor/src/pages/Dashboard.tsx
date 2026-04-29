@@ -117,7 +117,7 @@ export function Dashboard() {
           <div>
             <h2 className="font-display text-3xl font-bold text-foreground">Wallet Balances</h2>
             <p className="text-muted-foreground mt-2">
-              Memantau 3 wallet di jaringan CELO. Update otomatis setiap 30 detik.
+              Memantau 4 wallet di jaringan CELO. Update otomatis setiap 30 detik.
             </p>
           </div>
           
@@ -153,8 +153,9 @@ export function Dashboard() {
         )}
 
         {/* Dashboard Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-6 lg:gap-8">
           <WalletCard type="depo" data={data?.depo} isLoading={isLoading || isRefreshing} />
+          <WalletCard type="depoUsdc" data={data?.depoUsdc} isLoading={isLoading || isRefreshing} />
           <WalletCard type="usa" data={data?.usa} isLoading={isLoading || isRefreshing} />
           <WalletCard type="eropa" data={data?.eropa} isLoading={isLoading || isRefreshing} />
         </div>

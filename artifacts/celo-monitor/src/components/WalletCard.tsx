@@ -5,7 +5,7 @@ import { Wallet, ExternalLink, ArrowUpRight, Copy } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 interface WalletCardProps {
-  type: "depo" | "usa" | "eropa";
+  type: "depo" | "depoUsdc" | "usa" | "eropa";
   data?: WalletInfo;
   isLoading: boolean;
 }
@@ -15,13 +15,23 @@ export function WalletCard({ type, data, isLoading }: WalletCardProps) {
     switch (type) {
       case "depo":
         return {
-          title: "Depo Wallet",
+          title: "Depo USDT",
           colorClass: "text-purple-400",
           bgClass: "from-purple-500/10 to-transparent",
           borderClass: "group-hover:border-purple-500/30",
           iconBg: "bg-purple-500/20",
           iconColor: "text-purple-400",
           glowClass: "shadow-purple-900/5",
+        };
+      case "depoUsdc":
+        return {
+          title: "Depo USDC",
+          colorClass: "text-pink-400",
+          bgClass: "from-pink-500/10 to-transparent",
+          borderClass: "group-hover:border-pink-500/30",
+          iconBg: "bg-pink-500/20",
+          iconColor: "text-pink-400",
+          glowClass: "shadow-pink-900/5",
         };
       case "usa":
         return {
