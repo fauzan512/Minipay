@@ -146,21 +146,15 @@ async function buildBalancesMessage(): Promise<string> {
   return lines.join("\n");
 }
 
+function isOwner(chatId: number | string): boolean {
+  return Boolean(CHAT_ID) && String(chatId) === String(CHAT_ID);
+}
+
 export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
   const msg = update.message;
   if (!msg || !msg.text) return;
 
   const fromChatId = msg.chat.id;
-
-  // Restrict to the configured CHAT_ID for security
-  if (CHAT_ID && String(fromChatId) !== String(CHAT_ID)) {
-    await sendMessage(
-      fromChatId,
-      "⛔ Akses ditolak. Bot ini hanya untuk pemilik yang terdaftar.",
-    );
-    return;
-  }
-
   const text = msg.text.trim().toLowerCase();
   const command = text.split(/[@\s]/)[0];
 
@@ -168,10 +162,11 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
     case "/start":
       await sendMessage(
         fromChatId,
-        "👋 <b>Selamat datang di CELO Watch Bot</b>\n\n" +
+        "👋 <b>Selamat datang di CELO Wallet Watch Bot</b>\n\n" +
+          "Bot ini memantau 4 wallet developer di jaringan CELO.\n\n" +
           "Perintah yang tersedia:\n" +
           "/check — Cek saldo semua wallet\n" +
-          "/refresh — Paksa update saldo dari blockchain\n" +
+          "/myid — Lihat Chat ID Anda\n" +
           "/help — Lihat bantuan",
       );
       break;
@@ -180,26 +175,41 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
       await sendMessage(
         fromChatId,
         "<b>Bantuan</b>\n\n" +
-          "/check — Tampilkan saldo terkini semua wallet (Depo USDT, Depo USDC, USA, Eropa)\n" +
-          "/refresh — Paksa polling ulang ke blockchain, lalu tampilkan saldonya\n\n" +
-          "Bot juga mengirim notifikasi otomatis setiap kali ada saldo masuk ≥ $1.000 ke salah satu wallet.",
+          "/check (atau /saldo, /balance) — Tampilkan saldo terkini semua wallet (Depo USDT, Depo USDC, USA, Eropa)\n" +
+          "/myid — Tampilkan Chat ID Telegram Anda\n" +
+          "/refresh — (khusus owner) Paksa polling ulang ke blockchain\n\n" +
+          "<i>Bot ini bersifat read-only untuk publik. Notifikasi saldo masuk hanya dikirim ke pemilik.</i>",
+      );
+      break;
+
+    case "/myid":
+      await sendMessage(
+        fromChatId,
+        `🆔 Chat ID Anda: <code>${escapeHTML(String(fromChatId))}</code>`,
       );
       break;
 
     case "/check":
     case "/saldo":
     case "/balance": {
-      const text = await buildBalancesMessage();
-      await sendMessage(fromChatId, text);
+      const reply = await buildBalancesMessage();
+      await sendMessage(fromChatId, reply);
       break;
     }
 
     case "/refresh": {
+      if (!isOwner(fromChatId)) {
+        await sendMessage(
+          fromChatId,
+          "⛔ Perintah /refresh hanya untuk pemilik bot. Gunakan /check untuk lihat saldo terkini.",
+        );
+        return;
+      }
       await sendMessage(fromChatId, "⏳ Memaksa polling ulang ke blockchain...");
       try {
         await forceRefresh();
-        const text = await buildBalancesMessage();
-        await sendMessage(fromChatId, text);
+        const reply = await buildBalancesMessage();
+        await sendMessage(fromChatId, reply);
       } catch (err) {
         await sendMessage(fromChatId, `❌ Gagal refresh: ${escapeHTML(String(err))}`);
       }
@@ -209,7 +219,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
     default:
       await sendMessage(
         fromChatId,
-        "❓ Perintah tidak dikenali. Coba /check, /refresh, atau /help.",
+        "❓ Perintah tidak dikenali. Coba /check, /myid, atau /help.",
       );
   }
 }
