@@ -1,4 +1,11 @@
 import { getBalances, getDefaultBalances, forceRefresh } from "./walletMonitor.js";
+import {
+  addSubscriber,
+  removeSubscriber,
+  isSubscribed,
+  listSubscribers,
+  countSubscribers,
+} from "./subscribers.js";
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID;
@@ -32,7 +39,7 @@ interface TelegramUpdate {
   message?: {
     message_id: number;
     chat: { id: number; type: string };
-    from?: { id: number; first_name?: string };
+    from?: { id: number; first_name?: string; username?: string };
     text?: string;
   };
 }
@@ -94,7 +101,7 @@ async function sendMessage(chatId: number | string, text: string): Promise<void>
 }
 
 export async function sendTopupNotification(tx: TopupPayload): Promise<void> {
-  if (!BOT_TOKEN || !CHAT_ID) {
+  if (!BOT_TOKEN) {
     console.warn("[Telegram] Not configured; skipping notification");
     return;
   }
@@ -114,7 +121,27 @@ export async function sendTopupNotification(tx: TopupPayload): Promise<void> {
     `<b>Dari:</b> <code>${escapeHTML(tx.from)}</code>\n\n` +
     `<a href="${escapeHTML(explorer)}">Lihat di CeloScan</a>`;
 
-  await sendMessage(CHAT_ID, text);
+  // Build recipient list: owner + all subscribers (deduplicated)
+  const recipients = new Set<string>();
+  if (CHAT_ID) recipients.add(String(CHAT_ID));
+
+  try {
+    const subs = await listSubscribers();
+    for (const sub of subs) recipients.add(sub.chatId);
+  } catch (err) {
+    console.error("[Telegram] Failed to load subscribers:", err);
+  }
+
+  if (recipients.size === 0) {
+    console.warn("[Telegram] No recipients configured for topup notification");
+    return;
+  }
+
+  // Send to all in parallel; failures for individual recipients shouldn't block others
+  await Promise.allSettled(
+    Array.from(recipients).map((chatId) => sendMessage(chatId, text)),
+  );
+  console.log(`[Telegram] Topup notification sent to ${recipients.size} recipient(s)`);
 }
 
 async function buildBalancesMessage(): Promise<string> {
@@ -155,6 +182,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
   if (!msg || !msg.text) return;
 
   const fromChatId = msg.chat.id;
+  const fromUser = msg.from;
   const text = msg.text.trim().toLowerCase();
   const command = text.split(/[@\s]/)[0];
 
@@ -166,6 +194,8 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
           "Bot ini memantau 4 wallet developer di jaringan CELO.\n\n" +
           "Perintah yang tersedia:\n" +
           "/check — Cek saldo semua wallet\n" +
+          "/subscribe — Berlangganan notifikasi saldo masuk\n" +
+          "/unsubscribe — Berhenti berlangganan\n" +
           "/myid — Lihat Chat ID Anda\n" +
           "/help — Lihat bantuan",
       );
@@ -176,9 +206,12 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
         fromChatId,
         "<b>Bantuan</b>\n\n" +
           "/check (atau /saldo, /balance) — Tampilkan saldo terkini semua wallet (Depo USDT, Depo USDC, USA, Eropa)\n" +
+          "/subscribe — Daftarkan diri untuk dapat notifikasi otomatis setiap kali ada saldo masuk ≥ $1.000\n" +
+          "/unsubscribe — Berhenti dapat notifikasi\n" +
+          "/status — Cek status langganan Anda\n" +
           "/myid — Tampilkan Chat ID Telegram Anda\n" +
-          "/refresh — (khusus owner) Paksa polling ulang ke blockchain\n\n" +
-          "<i>Bot ini bersifat read-only untuk publik. Notifikasi saldo masuk hanya dikirim ke pemilik.</i>",
+          "/refresh — (khusus owner) Paksa polling ulang ke blockchain\n" +
+          "/subs — (khusus owner) Lihat jumlah subscriber",
       );
       break;
 
@@ -194,6 +227,89 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
     case "/balance": {
       const reply = await buildBalancesMessage();
       await sendMessage(fromChatId, reply);
+      break;
+    }
+
+    case "/subscribe":
+    case "/sub": {
+      try {
+        const result = await addSubscriber({
+          chatId: String(fromChatId),
+          firstName: fromUser?.first_name,
+          username: fromUser?.username,
+        });
+        if (result.added) {
+          await sendMessage(
+            fromChatId,
+            "✅ <b>Berhasil berlangganan!</b>\n\n" +
+              "Anda akan menerima notifikasi otomatis setiap kali ada saldo masuk ≥ $1.000 ke salah satu wallet.\n\n" +
+              "Ketik /unsubscribe kapan saja untuk berhenti.",
+          );
+        } else {
+          await sendMessage(
+            fromChatId,
+            "ℹ️ Anda sudah berlangganan. Ketik /unsubscribe untuk berhenti.",
+          );
+        }
+      } catch (err) {
+        console.error("[Telegram] subscribe error:", err);
+        await sendMessage(fromChatId, "❌ Gagal mendaftar. Coba lagi nanti.");
+      }
+      break;
+    }
+
+    case "/unsubscribe":
+    case "/unsub": {
+      try {
+        const result = await removeSubscriber(String(fromChatId));
+        if (result.removed) {
+          await sendMessage(
+            fromChatId,
+            "👋 Anda telah berhenti berlangganan. Ketik /subscribe kapan saja untuk daftar lagi.",
+          );
+        } else {
+          await sendMessage(
+            fromChatId,
+            "ℹ️ Anda belum berlangganan. Ketik /subscribe untuk daftar.",
+          );
+        }
+      } catch (err) {
+        console.error("[Telegram] unsubscribe error:", err);
+        await sendMessage(fromChatId, "❌ Gagal memproses. Coba lagi nanti.");
+      }
+      break;
+    }
+
+    case "/status": {
+      try {
+        const subscribed = await isSubscribed(String(fromChatId));
+        await sendMessage(
+          fromChatId,
+          subscribed
+            ? "✅ Status: <b>Berlangganan</b>\n\nAnda akan dapat notifikasi saldo masuk. Ketik /unsubscribe untuk berhenti."
+            : "❌ Status: <b>Tidak berlangganan</b>\n\nKetik /subscribe untuk dapat notifikasi otomatis.",
+        );
+      } catch (err) {
+        console.error("[Telegram] status error:", err);
+        await sendMessage(fromChatId, "❌ Gagal cek status. Coba lagi nanti.");
+      }
+      break;
+    }
+
+    case "/subs": {
+      if (!isOwner(fromChatId)) {
+        await sendMessage(fromChatId, "⛔ Perintah ini hanya untuk pemilik bot.");
+        return;
+      }
+      try {
+        const total = await countSubscribers();
+        await sendMessage(
+          fromChatId,
+          `📋 <b>Total subscriber:</b> ${total} orang`,
+        );
+      } catch (err) {
+        await sendMessage(fromChatId, `❌ Gagal: ${escapeHTML(String(err))}`);
+      }
       break;
     }
 
@@ -219,7 +335,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
     default:
       await sendMessage(
         fromChatId,
-        "❓ Perintah tidak dikenali. Coba /check, /myid, atau /help.",
+        "❓ Perintah tidak dikenali. Coba /check, /subscribe, /myid, atau /help.",
       );
   }
 }
